@@ -7,7 +7,7 @@ The rules live in life.py and the controls' logic in state.py; this file only
 draws and reads the mouse and keyboard.
 
 Like a chessboard, the grid has labels on its edges: each row shows the note
-it plays (y) and each column its number (x). When a note plays, its row and
+it plays (y) and each column its number (x). When a note plays, only its row and
 column labels light up, so you can see which cell made which note.
 
 PR3 (music focus): a Key button, note names with their octave and the key's
@@ -77,7 +77,6 @@ ACCENT = (228, 87, 46)
 WHITE = (255, 255, 255)
 BIRTH = (228, 87, 46)
 BASS = (59, 91, 219)
-GLOW = (251, 222, 210)    # faint band across the grid for a playing row or column
 
 PATTERNS = {"Block": patterns.BLOCK, "Blinker": patterns.BLINKER, "Glider": patterns.GLIDER}
 INSTRUMENTS = list(sound.INSTRUMENTS)          # Piano, Organ, Bell (+ Diego's new ones)
@@ -396,11 +395,6 @@ class App:
     def draw_grid(self):
         s = self.screen
         pygame.draw.rect(s, WHITE, (GRID_X, GRID_Y, GRID_W, GRID_H))
-        rows, cols, bass_row = self.playing
-        for r in rows:          # faint bands lead from the labels to the cells that played
-            pygame.draw.rect(s, GLOW, (GRID_X, GRID_Y + r * CELL, GRID_W, CELL))
-        for c in cols:
-            pygame.draw.rect(s, GLOW, (GRID_X + c * CELL, GRID_Y, CELL, GRID_H))
         self.draw_axes()
         born = set(self.last_births)
         for r in range(ROWS):
