@@ -52,6 +52,12 @@ class TestGuiHelpers(unittest.TestCase):
         self.assertEqual(bass_row, 2)                   # average row of the deaths
         self.assertEqual(gui.playing_cells([], []), (set(), set(), None))
 
+    def test_now_playing_chips_show_note_hz_and_column(self):
+        notes = [Note(72, 0.5, 0.2, "melody"), Note(48, 0.5, 0.5, "bass")]
+        chips = gui.playing_chips(notes, [(14, 19)])
+        self.assertEqual(chips, [("C5 · 523.25 Hz · x20", "melody"), ("bass C3 · 130.81 Hz", "bass")])
+        self.assertEqual(gui.playing_chips(None, []), [])
+
     def test_step_text_lists_melody_bass_and_hz(self):
         notes = [Note(72, 0.5, 0.2, "melody"), Note(69, 0.5, 0.4, "melody"), Note(48, 0.5, 0.5, "bass")]
         self.assertEqual(gui.describe_step(notes), "C5 A4 + bass C3   ·   C5 = 523.25 Hz")

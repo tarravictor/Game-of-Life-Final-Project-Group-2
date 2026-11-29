@@ -164,6 +164,22 @@ def playing_cells(births, deaths):
     return rows, cols, bass_row
 
 
+def playing_chips(notes, births, key=None):
+    """One chip per note for the lower screen: what played, its Hz, and the
+    column (x) of the cell that made it. Melody notes come from the births in
+    order (music.py's rule), the bass from the average row of the deaths."""
+    chips = []
+    cols = [c for r, c in list(births)[:music.MAX_NOTES]]
+    melody = [n for n in (notes or []) if n.kind == "melody"]
+    for i, n in enumerate(melody):
+        where = " · x%d" % (cols[i] + 1) if i < len(cols) else ""
+        chips.append(("%s · %.2f Hz%s" % (label_note(n.midi, key), music.midi_to_freq(n.midi), where), "melody"))
+    for n in (notes or []):
+        if n.kind == "bass":
+            chips.append(("bass %s · %.2f Hz" % (label_note(n.midi, key), music.midi_to_freq(n.midi)), "bass"))
+    return chips
+
+
 def describe_step(notes, key=None):
     """Status-bar text for one step: melody notes, the bass note, and the
     frequency of the first melody note."""
@@ -238,6 +254,7 @@ class App:
         self.key_index = 0
         self.lit = {}                       # {midi: "melody" or "bass"} for the keyboard
         self.playing = (set(), set(), None)  # rows, columns and bass row that just played
+        self.chips = []                      # "Now playing" chips for the lower screen
         self.last_births, self.last_deaths = [], []
         self.last_notes = "-"
         self.timer = 0.0
@@ -282,6 +299,7 @@ class App:
         else:
             self.lit = {}
             self.playing = (set(), set(), None)
+        self.chips = playing_chips(notes, self.last_births, self.key())
         self.last_notes = describe_step(notes, self.key())
 
     def clear(self):
@@ -291,6 +309,7 @@ class App:
         self.last_notes = "-"
         self.lit = {}
         self.playing = (set(), set(), None)
+        self.chips = []
 
     def next_instrument(self):
         self.instrument = (self.instrument + 1) % len(INSTRUMENTS)
@@ -479,13 +498,29 @@ class App:
             "Deaths: %d" % len(self.last_deaths),
             state,
         ]
-        music_line = ["Last notes: " + self.last_notes, INSTRUMENTS[self.instrument]]
-        if self.key():
-            music_line.append(self.key())
         top = self.font.render("   |   ".join(board), True, INK)
-        bottom = self.font.render("   |   ".join(music_line), True, INK)
         s.blit(top, top.get_rect(midleft=(MARGIN + 16, y + 18)))
-        s.blit(bottom, bottom.get_rect(midleft=(MARGIN + 16, y + 42)))
+        # second line: "Now playing", one chip per note, changing with every step
+        cy = y + 42
+        x = MARGIN + 16
+        label = self.small.render("Now playing:", True, INK)
+        s.blit(label, label.get_rect(midleft=(x, cy)))
+        x += label.get_width() + 10
+        right = INSTRUMENTS[self.instrument] + ("  ·  " + self.key() if self.key() else "")
+        right_text = self.small.render(right, True, MUTED)
+        limit = bar.right - 16 - right_text.get_width() - 10
+        if not self.chips:
+            s.blit(self.small.render("nothing (no cells were born or died)", True, MUTED), (x, cy - 8))
+        for text, kind in self.chips:
+            img = self.tiny.render(text, True, WHITE)
+            chip = pygame.Rect(x, cy - 10, img.get_width() + 12, 20)
+            if chip.right > limit:
+                s.blit(self.small.render("…", True, MUTED), (x, cy - 9))
+                break
+            pygame.draw.rect(s, BIRTH if kind == "melody" else BASS, chip, border_radius=10)
+            s.blit(img, img.get_rect(center=chip.center))
+            x = chip.right + 5
+        s.blit(right_text, right_text.get_rect(midright=(bar.right - 16, cy)))
 
     def run(self):
         while self.running:
