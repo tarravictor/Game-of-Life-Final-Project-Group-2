@@ -1,16 +1,29 @@
 # Game of Life with Music: Final Project, Group 2
 
-Conway's Game of Life where every birth plays a note. Cells are born and die by the B3/S23 rule, and the births are turned into notes that are played on a generated instrument (Piano, Organ or Bell). All sounds are built from math (NumPy), so there are no recorded songs.
+Conway's Game of Life where every birth plays a note. Cells are born and die by the B3/S23 rule, and the births are turned into notes that are played on a generated instrument. There are 6 instruments: Piano, Organ, Bell, Saxophone, Guitar and Flute. All sounds are built from math (NumPy), so there are no recorded songs.
 
 ## What the prototype does
 
-The current prototype (`main.py`) is text-only. It places a pattern (block, blinker or glider) on a small board, prints each generation as `#` (alive) and `.` (dead), and stops when the board is empty, stable, or the generation limit is reached. `music.py` turns births into notes and `sound.py` plays them on the chosen instrument. If there is no audio device, the app keeps running and the sound status is "Sound: unavailable".
+The GUI (`gui.py`) shows the grid, a side panel with the controls, and a status bar. Press play and every birth plays a note; deaths play a bass note. The Instrument button cycles through all 6 instruments. The text prototype (`main.py`) prints each generation as `#` (alive) and `.` (dead). If there is no audio device, the app keeps running and the sound status is "Sound: unavailable".
+
+## Instruments
+
+| Instrument | How it is built | Sound |
+|---|---|---|
+| Piano | 4 harmonics, instant start, fast fade | Struck, then fades |
+| Organ | 3 harmonics, steady | Steady and full |
+| Bell | 4 uneven partials, slow fade | Metallic ring |
+| Saxophone | 6 strong harmonics, soft start, steady | Reedy and rich |
+| Guitar | 6 harmonics, instant start, high harmonics fade first | Plucked string |
+| Flute | almost a pure tone, slow start, steady | Airy and soft |
+
+Every instrument plays the note's real frequency. `freq_check.py` builds A4, C4 and C#5 on each instrument, measures the Hz with `numpy.fft` and checks it is within 1% of the expected Hz.
 
 ## Requirements
 
-- Python 3.10 or newer
-- pygame (window, input, audio playback)
-- numpy (building the tones)
+- Python 3.10 or newer (tested on Python 3.13.5)
+- pygame 2.6.1 (window, input, audio playback)
+- numpy 2.5.4 (building the tones and measuring frequency with `numpy.fft`)
 - unittest (built in to Python, used for tests)
 
 ## Install
@@ -27,7 +40,7 @@ The GUI (pygame window):
 python gui.py
 ```
 
-Keys: Space play/pause, S step, C clear, R random, M mute, K next key (once music.py has keys), 1 block, 2 blinker, 3 glider, Up/Down speed. Click a cell to make it alive or dead.
+Keys: Space play/pause, S step, C clear, R random, M mute, K next key (once music.py has keys), 1 block, 2 blinker, 3 glider, Up/Down speed. Click a cell to make it alive or dead. Click the Instrument button to switch instrument.
 
 The text prototype:
 
@@ -45,8 +58,16 @@ The arguments are: pattern (`block`, `blinker` or `glider`), rows, columns, maxi
 
 ## Run the tests
 
+All unit tests:
+
 ```
 python -m unittest
+```
+
+The frequency check (prints expected Hz, measured Hz and OK for every instrument):
+
+```
+python freq_check.py
 ```
 
 ## Who wrote which file
@@ -58,8 +79,9 @@ python -m unittest
 | `state.py` | Tumulac | Play/pause, step, clear, random, speed and cell toggling (no drawing) |
 | `test_life.py` | Tumulac | Unit tests: 3 normal, 1 boundary, 1 invalid-input, plus state tests |
 | `music.py` | Manalili | Rules that turn births and deaths into notes (`Note`, `midi_to_freq`) |
-| `sound.py` | Diego | Builds the instrument tones and plays the notes (`SoundEngine`) |
-| `test_sound.py` | Diego | Tests for `sound.py` |
+| `sound.py` | Diego | Builds the 6 instrument tones, measures frequency (`measure_frequency`) and plays the notes (`SoundEngine`) |
+| `test_sound.py` | Diego | Tests for `sound.py`, including the frequency check |
+| `freq_check.py` | Diego | Frequency check: measured Hz vs expected Hz for every instrument |
 | `gui.py` | Tarra | pygame window: grid, side panel, status bar (uses `state.py`) |
 | `test_gui.py` | Tarra | Tests for the GUI helpers |
 | `main.py` | Tarra | Text prototype: reads input, prints generations, joins the modules |
