@@ -6,8 +6,14 @@ the controls on the right, and a status bar along the bottom.
 The rules live in life.py and the controls' logic in state.py; this file only
 draws and reads the mouse and keyboard.
 
+PR3 (music focus): a Key button, note names with their octave and the key's
+sharps or flats, the frequency of the last melody note, and Armas's on-screen
+keyboard under the grid. Each of these switches on by itself as soon as the
+teammate's part is in the folder (music.KEYS, note_name(midi, key),
+keyboard.py, Diego's new instruments), so the app runs at every stage.
+
 Run:  python gui.py
-Keys: Space play/pause, S step, C clear, R random, M mute,
+Keys: Space play/pause, S step, C clear, R random, M mute, K next key,
       1 block, 2 blinker, 3 glider, Up/Down speed
 """
 
@@ -20,13 +26,30 @@ import patterns
 import sound
 from state import State
 
+try:                                    # Armas's keyboard.py (PR3)
+    import keyboard as keyboard_view
+    if not hasattr(keyboard_view, "draw_keyboard"):   # a different "keyboard" package
+        keyboard_view = None
+except ImportError:
+    keyboard_view = None
+
 # ---- sizes -------------------------------------------------------------
+# With the keyboard the window gets a compact layout so it still fits a
+# 1366 x 768 laptop screen; without it, the layout is the same as in PR2.
+COMPACT = keyboard_view is not None
 ROWS, COLS = 30, 40
-CELL = 18
-MARGIN = 20
-TITLE_H = 56
-STATUS_H = 48
+CELL = 15 if COMPACT else 18
+MARGIN = 16 if COMPACT else 20
+TITLE_H = 48 if COMPACT else 56
+STATUS_H = 60            # two lines: the board, then the music
+KEYBOARD_H = 70 if COMPACT else 0
 PANEL_W = 300
+
+# y positions inside the side panel (from the top of the grid)
+LAYOUT = dict(sim=14, row1=40, row2=78, pat_label=122, pat=148, ik=192, inst=216, key=252,
+              snd=294, vol=326, spd=352, mute=374, h=30) if COMPACT else \
+         dict(sim=24, row1=56, row2=102, pat_label=158, pat=188, ik=252, inst=280, key=320,
+              snd=372, vol=408, spd=440, mute=470, h=34)
 
 GRID_X = MARGIN
 GRID_Y = TITLE_H + MARGIN
@@ -34,7 +57,9 @@ GRID_W = COLS * CELL
 GRID_H = ROWS * CELL
 PANEL_X = GRID_X + GRID_W + MARGIN
 WIDTH = PANEL_X + PANEL_W + MARGIN
-HEIGHT = GRID_Y + GRID_H + MARGIN + STATUS_H + MARGIN
+KEYBOARD_Y = GRID_Y + GRID_H + MARGIN
+STATUS_Y = KEYBOARD_Y + (KEYBOARD_H + MARGIN if KEYBOARD_H else 0)
+HEIGHT = STATUS_Y + STATUS_H + MARGIN
 
 # ---- colours (same palette as our PR slides) ---------------------------
 PAPER = (242, 237, 228)
@@ -47,8 +72,9 @@ WHITE = (255, 255, 255)
 BIRTH = (228, 87, 46)
 
 PATTERNS = {"Block": patterns.BLOCK, "Blinker": patterns.BLINKER, "Glider": patterns.GLIDER}
-INSTRUMENTS = list(sound.INSTRUMENTS)          # Piano, Organ, Bell
+INSTRUMENTS = list(sound.INSTRUMENTS)          # Piano, Organ, Bell (+ Diego's new ones)
 SCALE = next(iter(music.SCALES))
+KEYS = list(getattr(music, "KEYS", {}))         # Manalili's keys, e.g. "C major", "G major"
 
 
 # ---- small helpers (no drawing, easy to test) --------------------------
@@ -76,15 +102,45 @@ def place_centered(state, cells):
         state.grid[top + r][left + c] = 1
 
 
-def notes_for(state):
-    """Ask music.py for this generation's notes. Until music.py is finished
-    it returns None, so we play nothing instead of crashing."""
+def notes_for(state, key=None):
+    """Ask music.py for this generation's notes, in the chosen key when
+    music.py has keys. If music.py fails, play nothing instead of crashing."""
     births, deaths = state.changes()
     try:
-        notes = music.map_generation_to_notes(births, deaths, state.count_living(), ROWS, COLS, SCALE)
+        notes = music.map_generation_to_notes(births, deaths, state.count_living(), ROWS, COLS, key or SCALE)
     except Exception:
         return None
     return notes if notes else None
+
+
+def label_note(midi, key=None):
+    """Note name with its octave, e.g. 'C5'. In a key, sharps or flats follow
+    the key ('F#5' in G major, 'Bb4' in F major) once music.py supports it."""
+    if key:
+        try:
+            return music.note_name(midi, key)
+        except TypeError:               # PR2 note_name(midi) has no key yet
+            pass
+    return music.note_name(midi)
+
+
+def freq_text(midi, key=None):
+    """'A4 = 440.00 Hz': the note and the frequency it is played at."""
+    return "%s = %.2f Hz" % (label_note(midi, key), music.midi_to_freq(midi))
+
+
+def describe_step(notes, key=None):
+    """Status-bar text for one step: melody notes, the bass note, and the
+    frequency of the first melody note."""
+    if not notes:
+        return "-"
+    melody = [n for n in notes if n.kind == "melody"]
+    bass = [n for n in notes if n.kind == "bass"]
+    text = " ".join(label_note(n.midi, key) for n in melody)
+    if bass:
+        text += (" + " if text else "") + "bass " + label_note(bass[0].midi, key)
+    first = (melody or bass)[0]
+    return text + "   ·   " + freq_text(first.midi, key)
 
 
 # ---- widgets ------------------------------------------------------------
@@ -143,6 +199,8 @@ class App:
         self.state = State(ROWS, COLS)
         self.engine = sound.SoundEngine()
         self.instrument = 0
+        self.key_index = 0
+        self.lit = {}                       # {midi: "melody" or "bass"} for the keyboard
         self.last_births, self.last_deaths = [], []
         self.last_notes = "-"
         self.timer = 0.0
@@ -155,44 +213,55 @@ class App:
         x = PANEL_X + 16
         w2 = (PANEL_W - 16 * 2 - 10) // 2
         w3 = (PANEL_W - 16 * 2 - 20) // 3
-        y = GRID_Y + 56
+        L, h = LAYOUT, LAYOUT["h"] + 2
         self.buttons = [
-            Button("Play / Pause", (x, y, w2, 36), self.state.toggle_play),
-            Button("Step", (x + w2 + 10, y, w2, 36), self.step),
-            Button("Clear", (x, y + 46, w2, 36), self.clear),
-            Button("Random", (x + w2 + 10, y + 46, w2, 36), self.state.randomize),
+            Button("Play / Pause", (x, GRID_Y + L["row1"], w2, h), self.state.toggle_play),
+            Button("Step", (x + w2 + 10, GRID_Y + L["row1"], w2, h), self.step),
+            Button("Clear", (x, GRID_Y + L["row2"], w2, h), self.clear),
+            Button("Random", (x + w2 + 10, GRID_Y + L["row2"], w2, h), self.state.randomize),
         ]
-        y = GRID_Y + 188
+        y = GRID_Y + L["pat"]
         for i, name in enumerate(PATTERNS):
-            self.buttons.append(Button(name, (x + i * (w3 + 10), y, w3, 36),
+            self.buttons.append(Button(name, (x + i * (w3 + 10), y, w3, h),
                                        lambda n=name: place_centered(self.state, PATTERNS[n])))
-        self.instrument_button = Button("", (x, GRID_Y + 284, PANEL_W - 32, 36), self.next_instrument)
-        self.buttons.append(self.instrument_button)
-        self.mute_button = Button("Mute", (x, GRID_Y + 452, w2, 36), self.engine.toggle_mute)
+        self.instrument_button = Button("", (x, GRID_Y + L["inst"], PANEL_W - 32, L["h"]), self.next_instrument)
+        self.key_button = Button("", (x, GRID_Y + L["key"], PANEL_W - 32, L["h"]), self.next_key)
+        self.buttons += [self.instrument_button, self.key_button]
+        self.mute_button = Button("Mute", (x, GRID_Y + L["mute"], w2, h), self.engine.toggle_mute)
         self.buttons.append(self.mute_button)
-        self.volume = Slider("Volume", (x + 92, GRID_Y + 384, 150, 12), 0, 10, self.engine.volume)
-        self.speed = Slider("Speed", (x + 92, GRID_Y + 420, 150, 12), 1, 10, self.state.speed)
+        self.volume = Slider("Volume", (x + 92, GRID_Y + L["vol"], 150, 12), 0, 10, self.engine.volume)
+        self.speed = Slider("Speed", (x + 92, GRID_Y + L["spd"], 150, 12), 1, 10, self.state.speed)
         self.sliders = [self.volume, self.speed]
 
     # actions
     def step(self):
         self.state.step_once()
         self.last_births, self.last_deaths = self.state.changes()
-        notes = notes_for(self.state)
+        notes = notes_for(self.state, self.key())
         if notes:
             self.engine.play(notes, INSTRUMENTS[self.instrument])
-            self.last_notes = " ".join(music.note_name(n.midi) for n in notes)
+            self.lit = {n.midi: n.kind for n in notes}
         else:
-            self.last_notes = "-"
+            self.lit = {}
+        self.last_notes = describe_step(notes, self.key())
 
     def clear(self):
         self.state.clear()
         self.engine.stop_all()
         self.last_births, self.last_deaths = [], []
         self.last_notes = "-"
+        self.lit = {}
 
     def next_instrument(self):
         self.instrument = (self.instrument + 1) % len(INSTRUMENTS)
+
+    def key(self):
+        """The chosen key, or None until music.py has KEYS."""
+        return KEYS[self.key_index] if KEYS else None
+
+    def next_key(self):
+        if KEYS:
+            self.key_index = (self.key_index + 1) % len(KEYS)
 
     # input
     def handle(self, event):
@@ -223,7 +292,7 @@ class App:
             keys = {
                 pygame.K_SPACE: self.state.toggle_play, pygame.K_s: self.step,
                 pygame.K_c: self.clear, pygame.K_r: self.state.randomize,
-                pygame.K_m: self.engine.toggle_mute,
+                pygame.K_m: self.engine.toggle_mute, pygame.K_k: self.next_key,
                 pygame.K_1: lambda: place_centered(self.state, patterns.BLOCK),
                 pygame.K_2: lambda: place_centered(self.state, patterns.BLINKER),
                 pygame.K_3: lambda: place_centered(self.state, patterns.GLIDER),
@@ -261,6 +330,7 @@ class App:
         s.blit(sub, sub.get_rect(midright=(WIDTH - MARGIN, TITLE_H // 2)))
         self.draw_grid()
         self.draw_panel()
+        self.draw_keyboard()
         self.draw_status()
         pygame.display.flip()
 
@@ -288,9 +358,11 @@ class App:
         pygame.draw.rect(s, LINE, panel, 1, border_radius=8)
         x = PANEL_X + 16
         w2 = (PANEL_W - 16 * 2 - 10) // 2
-        for label, y in [("SIMULATION", 24), ("PATTERNS", 158), ("INSTRUMENT", 254), ("SOUND & SPEED", 346)]:
+        L = LAYOUT
+        for label, y in [("SIMULATION", L["sim"]), ("PATTERNS", L["pat_label"]), ("INSTRUMENT & KEY", L["ik"]), ("SOUND & SPEED", L["snd"])]:
             s.blit(self.bold.render(label, True, ACCENT), (x, GRID_Y + y))
         self.instrument_button.label = INSTRUMENTS[self.instrument] + "  ▸  next"
+        self.key_button.label = ("Key: " + self.key() + "  ▸  next") if KEYS else "Key: waiting for music.py"
         self.mute_button.label = "Unmute" if self.engine.muted else "Mute"
         mouse = pygame.mouse.get_pos()
         for button in self.buttons:
@@ -299,27 +371,43 @@ class App:
             button.draw(s, self.font, active, button.rect.collidepoint(mouse))
         for slider in self.sliders:
             slider.draw(s, self.font)
-        s.blit(self.small.render(self.engine.status(), True, MUTED), (x + w2 + 22, GRID_Y + 462))
-        hint = "Space play · S step · C clear · R random"
-        s.blit(self.small.render(hint, True, MUTED), (x, GRID_Y + GRID_H - 28))
+        s.blit(self.small.render(self.engine.status(), True, MUTED), (x + w2 + 22, GRID_Y + L["mute"] + 10))
+        hint = "Space play · S step · R random · K key"
+        s.blit(self.small.render(hint, True, MUTED), (x, GRID_Y + GRID_H - 24))
+
+    def draw_keyboard(self):
+        """Armas's keyboard.py, lit with this step's notes (only if it is in the folder)."""
+        if not keyboard_view:
+            return
+        width = WIDTH - 2 * MARGIN
+        if not hasattr(self, "key_rects"):
+            self.key_rects = keyboard_view.key_rects(MARGIN, KEYBOARD_Y, width, KEYBOARD_H)
+        try:
+            keyboard_view.draw_keyboard(self.screen, self.key_rects, self.lit, self.small, self.key() or "C major")
+        except Exception as error:      # never let a drawing bug stop the music
+            self.screen.blit(self.small.render("keyboard.py: " + str(error), True, ACCENT), (MARGIN, KEYBOARD_Y))
 
     def draw_status(self):
         s = self.screen
-        y = GRID_Y + GRID_H + MARGIN
+        y = STATUS_Y
         bar = pygame.Rect(MARGIN, y, WIDTH - 2 * MARGIN, STATUS_H)
         pygame.draw.rect(s, PANEL, bar, border_radius=8)
         pygame.draw.rect(s, LINE, bar, 1, border_radius=8)
         state = "Playing" if self.state.playing else ("Stopped: " + self.state.stop_reason if self.state.stopped else "Paused")
-        parts = [
+        board = [
             "Generation: %d" % self.state.generation,
             "Living cells: %d" % self.state.count_living(),
             "Births: %d" % len(self.last_births),
             "Deaths: %d" % len(self.last_deaths),
-            "Last notes: " + self.last_notes,
             state,
         ]
-        text = self.font.render("   |   ".join(parts), True, INK)
-        s.blit(text, text.get_rect(midleft=(MARGIN + 16, y + STATUS_H // 2)))
+        music_line = ["Last notes: " + self.last_notes, INSTRUMENTS[self.instrument]]
+        if self.key():
+            music_line.append(self.key())
+        top = self.font.render("   |   ".join(board), True, INK)
+        bottom = self.font.render("   |   ".join(music_line), True, INK)
+        s.blit(top, top.get_rect(midleft=(MARGIN + 16, y + 18)))
+        s.blit(bottom, bottom.get_rect(midleft=(MARGIN + 16, y + 42)))
 
     def run(self):
         while self.running:

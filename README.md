@@ -27,7 +27,7 @@ The GUI (pygame window):
 python gui.py
 ```
 
-Keys: Space play/pause, S step, C clear, R random, M mute, 1 block, 2 blinker, 3 glider, Up/Down speed. Click a cell to make it alive or dead.
+Keys: Space play/pause, S step, C clear, R random, M mute, K next key (once music.py has keys), 1 block, 2 blinker, 3 glider, Up/Down speed. Click a cell to make it alive or dead.
 
 The text prototype:
 

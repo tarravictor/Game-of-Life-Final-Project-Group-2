@@ -7,6 +7,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import gui
 import patterns
+from music import Note
 from state import State
 
 
@@ -28,6 +29,19 @@ class TestGuiHelpers(unittest.TestCase):
 
     def test_faster_speed_means_more_steps(self):
         self.assertLess(gui.steps_per_second(1), gui.steps_per_second(10))
+
+    def test_frequency_text_matches_the_note(self):
+        self.assertEqual(gui.freq_text(69), "A4 = 440.00 Hz")
+        self.assertEqual(gui.freq_text(60), "C4 = 261.63 Hz")
+
+    def test_note_label_always_has_its_octave(self):
+        self.assertEqual(gui.label_note(72), "C5")
+        self.assertTrue(gui.label_note(61, "D major").endswith("4"))
+
+    def test_step_text_lists_melody_bass_and_hz(self):
+        notes = [Note(72, 0.5, 0.2, "melody"), Note(69, 0.5, 0.4, "melody"), Note(48, 0.5, 0.5, "bass")]
+        self.assertEqual(gui.describe_step(notes), "C5 A4 + bass C3   ·   C5 = 523.25 Hz")
+        self.assertEqual(gui.describe_step(None), "-")
 
 
 if __name__ == "__main__":
