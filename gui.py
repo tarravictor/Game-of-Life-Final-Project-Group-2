@@ -6,6 +6,10 @@ the controls on the right, and a status bar along the bottom.
 The rules live in life.py and the controls' logic in state.py; this file only
 draws and reads the mouse and keyboard.
 
+Like a chessboard, the grid has labels on its edges: each row shows the note
+it plays (y) and each column its number (x). When a note plays, its row and
+column labels light up, so you can see which cell made which note.
+
 PR3 (music focus): a Key button, note names with their octave and the key's
 sharps or flats, the frequency of the last melody note, and Armas's on-screen
 keyboard under the grid. Each of these switches on by itself as soon as the
@@ -44,6 +48,8 @@ TITLE_H = 48 if COMPACT else 56
 STATUS_H = 60            # two lines: the board, then the music
 KEYBOARD_H = 70 if COMPACT else 0
 PANEL_W = 300
+LABEL_W = 40             # left edge: the note each row plays (y)
+LABEL_H = 18             # top edge: the column numbers (x)
 
 # y positions inside the side panel (from the top of the grid)
 LAYOUT = dict(sim=14, row1=40, row2=78, pat_label=122, pat=148, ik=192, inst=216, key=252,
@@ -51,8 +57,8 @@ LAYOUT = dict(sim=14, row1=40, row2=78, pat_label=122, pat=148, ik=192, inst=216
          dict(sim=24, row1=56, row2=102, pat_label=158, pat=188, ik=252, inst=280, key=320,
               snd=372, vol=408, spd=440, mute=470, h=34)
 
-GRID_X = MARGIN
-GRID_Y = TITLE_H + MARGIN
+GRID_X = MARGIN + LABEL_W
+GRID_Y = TITLE_H + MARGIN + LABEL_H
 GRID_W = COLS * CELL
 GRID_H = ROWS * CELL
 PANEL_X = GRID_X + GRID_W + MARGIN
@@ -70,6 +76,8 @@ MUTED = (140, 135, 125)
 ACCENT = (228, 87, 46)
 WHITE = (255, 255, 255)
 BIRTH = (228, 87, 46)
+BASS = (59, 91, 219)
+GLOW = (251, 222, 210)    # faint band across the grid for a playing row or column
 
 PATTERNS = {"Block": patterns.BLOCK, "Blinker": patterns.BLINKER, "Glider": patterns.GLIDER}
 INSTRUMENTS = list(sound.INSTRUMENTS)          # Piano, Organ, Bell (+ Diego's new ones)
@@ -127,6 +135,33 @@ def label_note(midi, key=None):
 def freq_text(midi, key=None):
     """'A4 = 440.00 Hz': the note and the frequency it is played at."""
     return "%s = %.2f Hz" % (label_note(midi, key), music.midi_to_freq(midi))
+
+
+def row_midi(row, key=None):
+    """The note a birth in this row plays. Asks music.py the same way a real
+    step does, so the label always matches what you hear."""
+    try:
+        notes = music.map_generation_to_notes([(row, 0)], [], 0, ROWS, COLS, key or SCALE)
+        return notes[0].midi
+    except Exception:
+        return music.row_to_midi(row, ROWS, SCALE)
+
+
+def row_label(row, key=None):
+    """The note a row plays, e.g. 'C5' (row 0 at the top is the highest)."""
+    return label_note(row_midi(row, key), key)
+
+
+def playing_cells(births, deaths):
+    """Which rows and columns made this step's notes, using music.py's rules:
+    the first MAX_NOTES births play the melody, and the average row of the
+    deaths plays the bass. Returns (melody_rows, melody_cols, bass_row)."""
+    played = list(births)[:music.MAX_NOTES]
+    rows = {r for r, c in played}
+    cols = {c for r, c in played}
+    deaths = list(deaths)
+    bass_row = round(sum(r for r, c in deaths) / len(deaths)) if deaths else None
+    return rows, cols, bass_row
 
 
 def describe_step(notes, key=None):
@@ -195,12 +230,14 @@ class App:
         self.small = pygame.font.SysFont("arial", 14)
         self.bold = pygame.font.SysFont("arial", 17, bold=True)
         self.title = pygame.font.SysFont("arial", 22, bold=True)
+        self.tiny = pygame.font.SysFont("arial", 11 if COMPACT else 12)
 
         self.state = State(ROWS, COLS)
         self.engine = sound.SoundEngine()
         self.instrument = 0
         self.key_index = 0
         self.lit = {}                       # {midi: "melody" or "bass"} for the keyboard
+        self.playing = (set(), set(), None)  # rows, columns and bass row that just played
         self.last_births, self.last_deaths = [], []
         self.last_notes = "-"
         self.timer = 0.0
@@ -241,8 +278,10 @@ class App:
         if notes:
             self.engine.play(notes, INSTRUMENTS[self.instrument])
             self.lit = {n.midi: n.kind for n in notes}
+            self.playing = playing_cells(self.last_births, self.last_deaths)
         else:
             self.lit = {}
+            self.playing = (set(), set(), None)
         self.last_notes = describe_step(notes, self.key())
 
     def clear(self):
@@ -251,6 +290,7 @@ class App:
         self.last_births, self.last_deaths = [], []
         self.last_notes = "-"
         self.lit = {}
+        self.playing = (set(), set(), None)
 
     def next_instrument(self):
         self.instrument = (self.instrument + 1) % len(INSTRUMENTS)
@@ -337,6 +377,12 @@ class App:
     def draw_grid(self):
         s = self.screen
         pygame.draw.rect(s, WHITE, (GRID_X, GRID_Y, GRID_W, GRID_H))
+        rows, cols, bass_row = self.playing
+        for r in rows:          # faint bands lead from the labels to the cells that played
+            pygame.draw.rect(s, GLOW, (GRID_X, GRID_Y + r * CELL, GRID_W, CELL))
+        for c in cols:
+            pygame.draw.rect(s, GLOW, (GRID_X + c * CELL, GRID_Y, CELL, GRID_H))
+        self.draw_axes()
         born = set(self.last_births)
         for r in range(ROWS):
             for c in range(COLS):
@@ -350,6 +396,38 @@ class App:
             y = GRID_Y + r * CELL
             pygame.draw.line(s, LINE, (GRID_X, y), (GRID_X + GRID_W, y))
         pygame.draw.rect(s, INK, (GRID_X, GRID_Y, GRID_W + 1, GRID_H + 1), 2)
+
+    def draw_axes(self):
+        """Chessboard-style labels: column numbers on top (x), each row's note on the left (y).
+        The labels of the notes that just played are highlighted."""
+        s = self.screen
+        rows, cols, bass_row = self.playing
+        key = self.key()
+        font = self.tiny
+        for c in range(COLS):
+            box = pygame.Rect(GRID_X + c * CELL, GRID_Y - LABEL_H, CELL, LABEL_H - 2)
+            on = c in cols
+            if on:
+                pygame.draw.rect(s, BIRTH, box, border_radius=3)
+            text = font.render(str(c + 1), True, WHITE if on else MUTED)
+            s.blit(text, text.get_rect(center=box.center))
+        for r in range(ROWS):
+            box = pygame.Rect(GRID_X - LABEL_W, GRID_Y + r * CELL, LABEL_W - 4, CELL)
+            name = row_label(r, key)
+            colour = None
+            if r in rows:
+                colour = BIRTH
+            elif r == bass_row:
+                colour = BASS
+                bass = [m for m, kind in self.lit.items() if kind == "bass"]
+                if bass:
+                    name = label_note(bass[0], key)       # the bass sounds 2 octaves lower
+            if colour:
+                pygame.draw.rect(s, colour, box.inflate(0, -2), border_radius=3)
+            if r == bass_row and r in rows:     # the bass comes from a row that also played melody
+                pygame.draw.circle(s, BASS, (box.x + 5, box.centery), 4)
+            text = font.render(name, True, WHITE if colour else MUTED)
+            s.blit(text, text.get_rect(midright=(box.right - 4, box.centery)))
 
     def draw_panel(self):
         s = self.screen

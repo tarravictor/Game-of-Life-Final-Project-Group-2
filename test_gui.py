@@ -38,6 +38,20 @@ class TestGuiHelpers(unittest.TestCase):
         self.assertEqual(gui.label_note(72), "C5")
         self.assertTrue(gui.label_note(61, "D major").endswith("4"))
 
+    def test_row_labels_run_from_high_at_the_top_to_low_at_the_bottom(self):
+        import music
+        top = music.row_to_midi(0, gui.ROWS, gui.SCALE)
+        self.assertEqual(gui.row_label(0), gui.label_note(top))
+        self.assertGreater(top, music.row_to_midi(gui.ROWS - 1, gui.ROWS, gui.SCALE))
+
+    def test_playing_cells_follow_music_rules(self):
+        births = [(2, 1), (4, 2)] + [(9, c) for c in range(10)]
+        rows, cols, bass_row = gui.playing_cells(births, [(1, 2), (3, 1)])
+        self.assertEqual(len(rows | {9}), 3)            # only the first MAX_NOTES births play
+        self.assertIn(1, cols)
+        self.assertEqual(bass_row, 2)                   # average row of the deaths
+        self.assertEqual(gui.playing_cells([], []), (set(), set(), None))
+
     def test_step_text_lists_melody_bass_and_hz(self):
         notes = [Note(72, 0.5, 0.2, "melody"), Note(69, 0.5, 0.4, "melody"), Note(48, 0.5, 0.5, "bass")]
         self.assertEqual(gui.describe_step(notes), "C5 A4 + bass C3   ·   C5 = 523.25 Hz")
