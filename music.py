@@ -1,6 +1,7 @@
 """music.py - Rules that turn simulation data into notes.  Owner: Manalili
 Pure functions only: no sound playing here."""
 
+import re
 from collections import namedtuple
 
 Note = namedtuple("Note", "midi volume pan kind")
@@ -18,15 +19,100 @@ MAX_NOTES = 5            # spec: cap notes per beat
 BASE_MIDI = 60           # lowest melody note (middle C)
 OCTAVES = 2              # the rows of the board are spread over 2 octaves
 BASS_DROP = 24           # the bass note sits 2 octaves below the melody
-NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+# --- PR3: note names, keys, octaves, sharps and flats ---
+LETTERS = ["C", "D", "E", "F", "G", "A", "B"]
+SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+NOTE_NAMES = SHARP_NAMES   # PR2 name, still used by older code
+
+# semitones from C for each natural letter (C D E F G A B)
+LETTER_OFFSETS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+# the semitone steps of a major scale and of a natural minor scale
+MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11]
+MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10]
+
+# key name -> (tonic pitch class 0..11, "major" or "minor", "sharp" or "flat")
+KEYS = {
+    "C major": (0, "major", "sharp"),  "G major": (7, "major", "sharp"),
+    "D major": (2, "major", "sharp"),  "A major": (9, "major", "sharp"),
+    "E major": (4, "major", "sharp"),  "F major": (5, "major", "flat"),
+    "Bb major": (10, "major", "flat"), "Eb major": (3, "major", "flat"),
+    "A minor": (9, "minor", "sharp"),  "E minor": (4, "minor", "sharp"),
+    "D minor": (2, "minor", "flat"),   "G minor": (7, "minor", "flat"),
+}
 
 
-def note_name(midi):
-    """60 -> 'C4'. Used in the status bar."""
+def _check_midi(midi):
+    # a MIDI number is a whole number (True/False are not accepted)
+    if isinstance(midi, bool) or not isinstance(midi, int):
+        raise ValueError("MIDI note must be a whole number, got %r." % (midi,))
+
+
+def _clean_key(key):
+    # accept "Bb major" and also "B\u266d major" (and \u266f for sharps)
+    if not isinstance(key, str):
+        raise ValueError("Unknown key: %r." % (key,))
+    return key.strip().replace("\u266d", "b").replace("\u266f", "#")
+
+
+def note_to_midi(name):
+    """'A4' -> 69, 'C#5' -> 73, 'Db5' -> 73, 'Bb3' -> 58 (also accept \u266f and \u266d).
+    Raise ValueError for 'H4', 'C', 'C10', '' ..."""
+    if not isinstance(name, str):
+        raise ValueError("Note name must be text like 'A4', got %r." % (name,))
+    text = name.strip().replace("\u266f", "#").replace("\u266d", "b")
+    found = re.fullmatch(r"([A-G])([#b]?)([0-9])", text)
+    if found is None:
+        raise ValueError(
+            "Bad note name %r. Use a letter A-G, an optional # or b, and "
+            "one octave digit 0-9, for example 'A4', 'C#5' or 'Bb3'." % (name,))
+    letter, accidental, octave = found.groups()
+    shift = {"#": 1, "b": -1, "": 0}[accidental]
+    midi = 12 * (int(octave) + 1) + LETTER_OFFSETS[letter] + shift
+    if midi < 0 or midi > 127:
+        raise ValueError("Note %r is outside the MIDI range 0..127." % (name,))
+    return midi
+
+
+def note_frequency(name):
+    """'A4' -> 440.0, 'C4' -> 261.63, 'A5' -> 880.0 (Hz, 2 decimals).
+    Uses midi_to_freq: f = 440 x 2^((m - 69) / 12)."""
+    return round(midi_to_freq(note_to_midi(name)), 2)
+
+
+def accidental_for(key):
+    """'D major' -> 'sharp', 'F major' -> 'flat'. ValueError for an unknown key."""
+    cleaned = _clean_key(key)
+    if cleaned not in KEYS:
+        raise ValueError("Unknown key: %r. Choose one of: %s." % (key, ", ".join(KEYS)))
+    return KEYS[cleaned][2]
+
+
+def note_name(midi, key="C major"):
+    """61 -> 'C#4' in a sharp key, 'Db4' in a flat key. 60 -> 'C4' in every key.
+    The octave number changes at C: B3 (59) is followed by C4 (60)."""
+    _check_midi(midi)
+    names = FLAT_NAMES if accidental_for(key) == "flat" else SHARP_NAMES
     # The 12 names repeat every octave, and middle C (60) starts octave 4
-    name = NOTE_NAMES[midi % 12]
-    octave = midi // 12 - 1
-    return name + str(octave)
+    return names[midi % 12] + str(midi // 12 - 1)
+
+
+def octave_label(midi, key="C major"):
+    """72 -> 'C in octave 5'. 70 in F major -> 'Bb in octave 4'."""
+    name = note_name(midi, key)          # e.g. 'Bb4' or 'C5'
+    return name[:-1] + " in octave " + name[-1]
+
+
+def key_scale(key):
+    """The 7 notes of the key as pitch classes.
+    'C major' -> [0, 2, 4, 5, 7, 9, 11]; 'A minor' -> [9, 11, 0, 2, 4, 5, 7]."""
+    cleaned = _clean_key(key)
+    if cleaned not in KEYS:
+        raise ValueError("Unknown key: %r. Choose one of: %s." % (key, ", ".join(KEYS)))
+    tonic, mode, _ = KEYS[cleaned]
+    steps = MAJOR_STEPS if mode == "major" else MINOR_STEPS
+    return [(tonic + step) % 12 for step in steps]
 
 
 def midi_to_freq(midi):
@@ -38,9 +124,11 @@ def midi_to_freq(midi):
 def _scale_steps(scale):
     # scale can be a name from SCALES (like "Pentatonic") or a list of steps
     if isinstance(scale, str):
-        if scale not in SCALES:
-            raise ValueError("Unknown scale: " + scale)
-        return SCALES[scale]
+        if scale in SCALES:
+            return SCALES[scale]
+        if _clean_key(scale) in KEYS:      # a key name such as "G major"
+            return key_scale(scale)        # its notes only (F# in G major)
+        raise ValueError("Unknown scale: " + scale)
     if len(scale) == 0:
         raise ValueError("A scale needs at least one step.")
     return list(scale)
@@ -138,15 +226,15 @@ def all_midis(rows, scale):
     return sorted(found)
 
 
-def describe_notes(notes):
+def describe_notes(notes, key="C major"):
     """Short text for the status bar, e.g. 'C4, E4, G5 + bass C2'."""
     melody_names = []
     bass_names = []
     for note in notes:
         if note.kind == "bass":
-            bass_names.append(note_name(note.midi))
+            bass_names.append(note_name(note.midi, key))
         else:
-            melody_names.append(note_name(note.midi))
+            melody_names.append(note_name(note.midi, key))
 
     parts = []
     if len(melody_names) > 0:
