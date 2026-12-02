@@ -23,6 +23,8 @@ Keys: Space play/pause, S step, C clear, R random, M mute, K next key,
 
 import sys
 
+from types import SimpleNamespace
+
 import pygame
 
 import music
@@ -471,10 +473,11 @@ class App:
         if not keyboard_view:
             return
         width = WIDTH - 2 * MARGIN
-        if not hasattr(self, "key_rects"):
-            self.key_rects = keyboard_view.key_rects(MARGIN, KEYBOARD_Y, width, KEYBOARD_H)
+        # keyboard.py reads .midi and .kind from each active note
+        active = [SimpleNamespace(midi=midi, kind=kind) for midi, kind in self.lit.items()]
         try:
-            keyboard_view.draw_keyboard(self.screen, self.key_rects, self.lit, self.small, self.key() or "C major")
+            keyboard_view.draw_keyboard(self.screen, MARGIN, KEYBOARD_Y, width, KEYBOARD_H,
+                                        active, self.key() or "C major")
         except Exception as error:      # never let a drawing bug stop the music
             self.screen.blit(self.small.render("keyboard.py: " + str(error), True, ACCENT), (MARGIN, KEYBOARD_Y))
 
