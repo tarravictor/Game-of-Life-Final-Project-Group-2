@@ -1,5 +1,5 @@
 """test_sound.py - Tests for sound.py (runs without an audio device)."""
-
+import music
 from music import Note
 import sound
 import os
@@ -88,6 +88,31 @@ class TestInstruments(unittest.TestCase):
                     sound.INSTRUMENTS[name](expected))
                 self.assertLessEqual(abs(measured - expected) / expected, 0.01)
 
+class TestInstrumentFrequencyPerInstrument(unittest.TestCase):
+    def check_instrument(self, name):
+        for note in ["A4", "C4", "C#5"]:
+            expected = music.note_frequency(note)
+            wave = sound.INSTRUMENTS[name](expected)
+            measured = sound.measure_frequency(wave)
+            with self.subTest(instrument=name, note=note):
+                self.assertAlmostEqual(measured / expected, 1.0, delta=0.01)
 
+    def test_piano(self):
+        self.check_instrument("Piano")
+
+    def test_organ(self):
+        self.check_instrument("Organ")
+
+    def test_bell(self):
+        self.check_instrument("Bell")
+
+    def test_saxophone(self):
+        self.check_instrument("Saxophone")
+
+    def test_guitar(self):
+        self.check_instrument("Guitar")
+
+    def test_flute(self):
+        self.check_instrument("Flute")
 if __name__ == "__main__":
     unittest.main()
