@@ -40,7 +40,7 @@ The GUI (pygame window):
 python gui.py
 ```
 
-Keys: Space play/pause, S step, C clear, R random, M mute, K next key (once music.py has keys), 1 block, 2 blinker, 3 glider, Up/Down speed. Click a cell to make it alive or dead. Click the Instrument button to switch instrument.
+Keys: Space play/pause, S step, C clear, R random, M mute, K next key (12 keys; note names use sharps or flats to match the key), 1 block, 2 blinker, 3 glider, Up/Down speed. Click a cell to make it alive or dead. Click the Instrument button to switch instrument.
 
 The text prototype:
 
@@ -76,13 +76,15 @@ python freq_check.py
 |---|---|---|
 | `life.py` | Armas | Core algorithm: grid, neighbour count, B3/S23 rule, next generation, births and deaths, stopping (empty / stable / limit) |
 | `patterns.py` | Armas | Block, Blinker and Glider, and `place_pattern` |
+| `keyboard.py` | Armas | On-screen piano (C2 to C6) under the grid; the keys that play light up (orange melody, blue bass) |
 | `state.py` | Tumulac | Play/pause, step, clear, random, speed and cell toggling (no drawing) |
 | `test_life.py` | Tumulac | Unit tests: 3 normal, 1 boundary, 1 invalid-input, plus state tests |
-| `music.py` | Manalili | Rules that turn births and deaths into notes (`Note`, `midi_to_freq`) |
+| `music.py` | Manalili | Rules that turn births and deaths into notes (`Note`, `midi_to_freq`); note names with octaves, 12 keys, sharps and flats by key (`note_name`, `note_frequency`, `KEYS`) |
+| `test_music.py` | Tumulac | Tests for `music.py`: frequencies A to G, octaves, sharps and flats, invalid note names |
 | `sound.py` | Diego | Builds the 6 instrument tones, measures frequency (`measure_frequency`) and plays the notes (`SoundEngine`) |
-| `test_sound.py` | Diego | Tests for `sound.py`, including the frequency check |
+| `test_sound.py` | Diego, Tumulac | Tests for `sound.py`, including the frequency check for each instrument |
 | `freq_check.py` | Diego | Frequency check: measured Hz vs expected Hz for every instrument |
-| `gui.py` | Tarra | pygame window: grid, side panel, status bar (uses `state.py`) |
+| `gui.py` | Tarra | pygame window: grid with note (y) and column (x) labels that light up, side panel, keyboard, “Now playing” bar (uses `state.py`, `music.py`, `sound.py`, `keyboard.py`) |
 | `test_gui.py` | Tarra | Tests for the GUI helpers |
 | `main.py` | Tarra | Text prototype: reads input, prints generations, joins the modules |
 | `requirements.txt` | Diego | Libraries to install (pygame, numpy) |
