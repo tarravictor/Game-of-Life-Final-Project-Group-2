@@ -21,9 +21,9 @@ Every instrument plays the note's real frequency. `freq_check.py` builds A4, C4 
 
 ## Requirements
 
-- Python 3.10 or newer (tested on Python 3.13.5)
-- pygame 2.6.1 (window, input, audio playback)
-- numpy 2.5.4 (building the tones and measuring frequency with `numpy.fft`)
+- Python 3.10 or newer (tested on Python 3.14.7)
+- pygame-ce 2.5+ (window, input, audio playback; provides the `pygame` module)
+- numpy 2.5+ (building the tones and measuring frequency with `numpy.fft`)
 - unittest (built in to Python, used for tests)
 
 ## Install
